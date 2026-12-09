@@ -57,9 +57,11 @@ export function createApp({ db, media, auth, demo = false, origin, trustProxy = 
   }
   app.get('/health', (_req, res) => res.json({ ok: true }));
   app.get('/api/config', (_req, res) => res.json({ demo }));
+  const loginLimit = queryLimit(20, 10);
   if (demo) {
-    app.post('/api/demo/login', queryLimit(20, 10), (req, res) => {
-      res.set('Cache-Control', 'no-store').json({ token: auth.login(req.body?.email, req.body?.password) });
+    app.post('/api/demo/login', loginLimit, async (req, res) => {
+      const { token } = await auth.login(req.body?.email, req.body?.password);
+      res.set('Cache-Control', 'no-store').json({ token });
     });
   }
 
@@ -153,14 +155,33 @@ export function createApp({ db, media, auth, demo = false, origin, trustProxy = 
 
   const admin = express.Router();
   api.use('/admin', admin);
-  admin.use(async (req, res, next) => {
+  admin.use((_req, res, next) => {
     res.set('Cache-Control', 'no-store');
+    next();
+  });
+  admin.post('/login', loginLimit, async (req, res) => {
+    const email = field(req.body?.email, 320, 'Enter a valid email address.', true);
+    const password = req.body?.password;
+    if (typeof password !== 'string' || !password) throw new HttpError(400, 'Enter a password.');
+    res.json(await auth.login(email, password));
+  });
+  admin.post('/refresh', queryLimit(60, 1), async (req, res) => {
+    if (demo) throw new HttpError(401, 'Your session has expired. Sign in again.');
+    const refreshToken = field(req.body?.refreshToken, 4096, 'Enter a valid refresh token.', true);
+    res.json(await auth.refresh(refreshToken));
+  });
+  admin.use(async (req, res, next) => {
     const token = req.get('authorization')?.match(/^Bearer ([^\s]+)$/i)?.[1];
     if (!token) throw new HttpError(401, 'Sign in as an admin to continue.');
     if (!await auth.authorize(token)) throw new HttpError(403, 'This account does not have admin access.');
+    res.locals.adminToken = token;
     next();
   });
   admin.get('/session', (_req, res) => res.json({ admin: true }));
+  admin.post('/logout', async (_req, res) => {
+    await auth.logout(res.locals.adminToken);
+    res.sendStatus(204);
+  });
 
   admin.get('/analytics/views', async (req, res) => {
     const month = req.query.month ?? null;

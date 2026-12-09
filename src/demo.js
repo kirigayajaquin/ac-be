@@ -83,10 +83,13 @@ export function demoAuth() {
       }
       const token = randomBytes(32).toString('hex');
       tokens.set(token, Date.now() + 8 * 60 * 60 * 1000);
-      return token;
+      return { token, email };
     },
     async authorize(token) {
       return tokens.get(token) > Date.now();
+    },
+    logout(token) {
+      tokens.delete(token);
     },
   };
 }

@@ -1,9 +1,9 @@
 import { fileURLToPath } from 'node:url';
-import { createClient } from '@supabase/supabase-js';
 import { createApp } from './app.js';
+import { cloudAuth } from './auth.js';
 import { cloudDatabase } from './db.js';
 import { demoAuth, demoDatabase, demoMedia } from './demo.js';
-import { cloudMedia, HttpError } from './media.js';
+import { cloudMedia } from './media.js';
 
 const demo = process.argv.includes('--demo');
 if (demo && process.env.NODE_ENV === 'production') throw new Error('Mode demo hanya berjalan secara lokal.');
@@ -21,16 +21,9 @@ if (!demo) {
   await db.query('SELECT 1 FROM public.model LIMIT 1');
 }
 
-const supabase = demo ? null : createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
-  auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+const auth = demo ? demoAuth() : cloudAuth({
+  url: SUPABASE_URL, key: SUPABASE_PUBLISHABLE_KEY, adminUserId: ADMIN_USER_ID,
 });
-const auth = demo ? demoAuth() : {
-  async authorize(token) {
-    const { data, error } = await supabase.auth.getUser(token);
-    if (error?.status >= 500) throw new HttpError(503, 'Sign-in is temporarily unavailable. Try again.');
-    return !error && data.user?.id === ADMIN_USER_ID;
-  },
-};
 
 const app = createApp({ db, media, auth, demo, origin: FRONTEND_ORIGIN, trustProxy: Boolean(RENDER) });
 const host = demo || !RENDER ? '127.0.0.1' : '0.0.0.0';
